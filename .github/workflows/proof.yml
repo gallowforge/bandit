@@ -1,0 +1,32 @@
+name: proof
+on:
+  push:
+    branches: [proof-ca-expiry]
+env:
+  MIX_ENV: test
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ca: [present, replaced]
+        at: [now, "2027-01-13 12:00:00", "2027-01-15 12:00:00", "2040-01-01 12:00:00"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: 1.19.x
+          otp-version: 28.x
+      - run: sudo apt-get update && sudo apt-get install -y faketime
+      - run: mix deps.get && mix deps.compile && mix compile && MIX_ENV=test mix compile
+      - if: matrix.ca == 'replaced'
+        run: cp proof/ca.pem proof/cert.pem test/support/
+      - run: openssl x509 -in test/support/ca.pem -noout -enddate
+      - name: tests
+        run: |
+          if [ "${{ matrix.at }}" = now ]; then
+            mix test
+          else
+            LD_PRELOAD=/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1 FAKETIME="@${{ matrix.at }}" DONT_FAKE_MONOTONIC=1 mix test
+          fi
